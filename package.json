@@ -1,0 +1,16 @@
+{
+  "name": "tally",
+  "version": "1.0.0",
+  "description": "Cookie-free website analytics on a Cloudflare Worker + D1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "migrate": "wrangler d1 migrations apply DB --local --persist-to .tally-data",
+    "dev": "wrangler dev --persist-to .tally-data",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  },
+  "license": "ISC",
+  "devDependencies": {
+    "wrangler": "^4.169.1"
+  }
+}

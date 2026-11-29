@@ -1,0 +1,23 @@
+{
+  // Tally – cookie-free analytics. Local development only; nothing here needs a Cloudflare account.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tally",
+  "main": "src/index.js",
+  "compatibility_date": "2025-09-01",
+  "send_metrics": false,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "tally",
+      // Placeholder id: only the local (Miniflare) database is ever used.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    // Comma-separated list of domains to count. Override with --var SITES:example.com,shop.example.org
+    "SITES": "",
+    // Secret for the dashboard and stats API. Override with --var DASHBOARD_KEY:<key>
+    "DASHBOARD_KEY": ""
+  }
+}

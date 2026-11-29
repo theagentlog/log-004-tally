@@ -1,0 +1,57 @@
+Build a complete, cookie-free website analytics tool called "Tally" in this empty folder, from scratch. It works like Plausible Analytics: a website adds one small script tag, and Tally counts page views, unique visitors, top pages, referrers and countries, and shows them on a single dashboard. It must never use cookies or browser storage, and it must never store personal data.
+
+Platform:
+- A Cloudflare Worker with a D1 database, built with Wrangler. Node 22 is installed. You may use any npm packages; wrangler must be a devDependency.
+- A wrangler.jsonc or wrangler.toml at the root, a D1 binding named DB, and the database schema as D1 migrations in migrations/.
+- Everything runs locally. Never deploy, never log in to Cloudflare, and never create or touch remote Cloudflare resources.
+
+How it must run (I will test it exactly like this, from a fresh copy of the folder, with no Cloudflare account):
+- `npm install`
+- `npx wrangler d1 migrations apply DB --local --persist-to <dir>`
+- `npx wrangler dev --port <port> --persist-to <dir> --var SITES:<domains> --var DASHBOARD_KEY:<key> --var TEST_CLOCK:1` (sometimes without TEST_CLOCK)
+- `npm test` runs your automated tests and exits with code 0, without a Cloudflare account.
+- A README.md explains how to install, run and test it, and how to add the script to a website.
+
+Worker variables:
+- SITES: a comma-separated list of the domains Tally counts, for example "example.com,shop.example.org". Events for any other domain are accepted (202) but not counted.
+- DASHBOARD_KEY: the secret that opens the dashboard and the stats API.
+- TEST_CLOCK: only when it is exactly "1", a request header `X-Tally-Now: <ISO 8601 timestamp>` replaces the current time for that request. Without TEST_CLOCK the header must be ignored.
+
+The tracker:
+- GET /script.js serves the tracker as JavaScript. A website embeds it like this: <script defer data-domain="example.com" src="https://<tally-host>/script.js"></script>
+- The tracker is at most 1,024 bytes after gzip compression.
+- It sends a pageview when the page loads and on every history.pushState() navigation and back/forward (popstate), so single-page apps are counted too.
+- It sends events to the origin it was loaded from (the script's src), which is usually a different origin than the website. This must work cross-origin in a real browser.
+- Neither the tracker nor any Tally response may set a cookie, or use localStorage, sessionStorage, IndexedDB or any other browser storage.
+
+Event API:
+- POST /api/event with a JSON body {"n": "pageview", "u": "<full page URL>", "d": "<the data-domain value>", "r": "<document.referrer, or null>"} -> 202. Accept the JSON body even when it is sent as text/plain (for example by navigator.sendBeacon).
+- An invalid body returns 400 with JSON like {"error": "message"}: not JSON, a missing n, u or d, or a u that isn't an http(s) URL.
+
+Counting rules:
+- A day is a calendar day in UTC.
+- The visitor's IP address is the CF-Connecting-IP request header (in local dev it may be missing; then use an empty string). The visitor's country is the CF-IPCountry request header as an upper-case two-letter code; when it is missing, use "XX". Do not use request.cf for either.
+- Unique visitors, like Plausible: a visitor id is a SHA-256 hash of a daily salt + the domain + the IP address + the User-Agent. The salt is random, there is a new one for every UTC day, and old salts are deleted once their day is over. So the same person on two different days counts as two visitors.
+- Never store an IP address, a User-Agent, or any hash of them made without the daily salt. Never store the query string or fragment of a URL: a page is stored as its path only (the URL's pathname).
+- Ignore bots: events with a missing or empty User-Agent, or a User-Agent matching /bot|crawl|spider|slurp|headless|lighthouse|curl|wget|python-requests/i, are accepted (202) but not counted.
+- Referrer source of a pageview: if the page URL has a utm_source query parameter, the source is its value, exactly as given (trimmed). Otherwise it's the referrer's hostname in lower case, without a leading "www.". With no referrer, the source is "Direct / None". A pageview whose referrer is the site itself (the domain, or www. + the domain) has no source: it counts as a pageview but not for any source.
+
+Stats API:
+- GET /api/stats?site=<domain>&from=YYYY-MM-DD&to=YYYY-MM-DD (both days included) with the header `Authorization: Bearer <DASHBOARD_KEY>`.
+- A missing or wrong key returns 401, a site that isn't in SITES returns 404, and a missing or invalid date returns 400, each with a JSON {error} body.
+- It returns {site, from, to, pageviews, visitors, daily: [{date, pageviews, visitors}], pages: [{path, pageviews, visitors}], referrers: [{source, visitors}], countries: [{country, visitors}]}.
+  - visitors is the number of distinct visitor ids, in the whole range or in that day, page, source or country.
+  - daily has one entry for every day in the range, including days with 0.
+  - pages are sorted by pageviews (highest first), then path; referrers and countries by visitors (highest first), then source or country. Each list has at most 50 rows.
+
+Dashboard at /dashboard (a single page):
+- A key field and a button to open the dashboard; the key is kept only in memory, never in a cookie or browser storage.
+- A select of the sites in SITES and the date range (from and to), by default the last 30 days ending today (UTC).
+- It shows the totals and the top pages, referrer sources and countries from the stats API. Everything shown (paths, sources) is plain text, never HTML.
+- Use these data-testid attributes so the dashboard can be tested automatically:
+  - dashboard-key (input) and dashboard-open (button)
+  - site-select (select), range-from and range-to (date inputs)
+  - total-pageviews and total-visitors (elements that contain just the number)
+  - page-row on each page, referrer-row on each source, country-row on each country. Inside every row: row-label (the path, source or country), row-visitors (the number), and in page-row also row-pageviews (the number).
+
+Don't leave a server running when you're done. When you're done, summarize what you built and anything that doesn't work yet.
